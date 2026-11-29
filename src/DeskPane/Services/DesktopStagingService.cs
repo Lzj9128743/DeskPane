@@ -45,36 +45,41 @@ public static partial class DesktopStagingService
     public const string StagingRootFolderName = "DeskPane 桌面格子";
 
     /// <summary>
-    /// Returns the staging root directory guaranteed to be on the same drive
-    /// as the user's Desktop for instant zero-copy NTFS moves.
-    /// Named "DeskPane 桌面格子" so when pinned to Explorer Quick Access it is
-    /// immediately recognizable in any app's file upload dialog.
+    /// Returns the staging root directory placed alongside the application's own
+    /// install/executable directory so it does not consume C: drive space when
+    /// installed on another drive. Falls back to %LocalAppData%\DeskPane only if
+    /// the application directory is not writable (e.g. Program Files).
     /// </summary>
     public static string GetStagingRootPath()
     {
-        string userDesktop = FileService.GetDesktopPaths().UserDesktop;
-        string appDataRoot = DeskPaneDataPathService.Current.RootPath;
-
-        string? desktopDrive = Path.GetPathRoot(userDesktop);
-        string? appDataDrive = Path.GetPathRoot(appDataRoot);
-
-        string root;
-        if (!string.IsNullOrWhiteSpace(desktopDrive) &&
-            string.Equals(desktopDrive, appDataDrive, StringComparison.OrdinalIgnoreCase))
+        string appDir = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        string preferredRoot = Path.Combine(appDir, StagingRootFolderName);
+        if (TryEnsureWritableDirectory(preferredRoot))
         {
-            root = Path.Combine(appDataRoot, StagingRootFolderName);
-        }
-        else if (!string.IsNullOrWhiteSpace(desktopDrive))
-        {
-            root = Path.Combine(desktopDrive, StagingRootFolderName);
-        }
-        else
-        {
-            root = Path.Combine(appDataRoot, StagingRootFolderName);
+            return preferredRoot;
         }
 
-        Directory.CreateDirectory(root);
-        return root;
+        string fallbackRoot = Path.Combine(DeskPaneDataPathService.Current.RootPath, StagingRootFolderName);
+        Directory.CreateDirectory(fallbackRoot);
+        return fallbackRoot;
+    }
+
+    private static bool TryEnsureWritableDirectory(string directoryPath)
+    {
+        try
+        {
+            Directory.CreateDirectory(directoryPath);
+            string probe = Path.Combine(directoryPath, $".deskpane-write-probe-{Environment.ProcessId}.tmp");
+            using (File.Create(probe, 1, FileOptions.DeleteOnClose))
+            {
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static string GetWidgetStagingFolder(string widgetId)
@@ -305,25 +310,46 @@ public static partial class DesktopStagingService
     {
         try
         {
-            string legacyRoot = Path.Combine(DeskPaneDataPathService.Current.RootPath, "staging");
-            string legacyFolder = Path.Combine(legacyRoot, FileService.SanitizeFileSystemName(widgetId));
-            if (!Directory.Exists(legacyFolder))
-            {
-                return;
-            }
+            string appDataRoot = DeskPaneDataPathService.Current.RootPath;
+            string[] legacyCandidates =
+            [
+                Path.Combine(appDataRoot, "staging", FileService.SanitizeFileSystemName(widgetId)),
+                Path.Combine(appDataRoot, StagingRootFolderName, Path.GetFileName(targetFolder))
+            ];
 
-            foreach (string entry in Directory.GetFileSystemEntries(legacyFolder))
+            string normalizedTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetFolder));
+            foreach (string legacyFolder in legacyCandidates)
             {
-                string dest = EnsureUniqueDestinationPath(Path.Combine(targetFolder, Path.GetFileName(entry)));
-                TryMoveFileSystemEntry(entry, dest);
-            }
+                if (!Directory.Exists(legacyFolder))
+                {
+                    continue;
+                }
 
-            TryRemoveEmptyDirectory(legacyFolder);
-            TryRemoveEmptyDirectory(legacyRoot);
+                if (string.Equals(
+                        Path.TrimEndingDirectorySeparator(Path.GetFullPath(legacyFolder)),
+                        normalizedTarget,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (string entry in Directory.GetFileSystemEntries(legacyFolder))
+                {
+                    string dest = EnsureUniqueDestinationPath(Path.Combine(targetFolder, Path.GetFileName(entry)));
+                    TryMoveFileSystemEntry(entry, dest);
+                }
+
+                TryRemoveEmptyDirectory(legacyFolder);
+                string? parent = Path.GetDirectoryName(legacyFolder);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    TryRemoveEmptyDirectory(parent);
+                }
+            }
         }
         catch
         {
-            // Best-effort migration from legacy GUID staging folder.
+            // Best-effort migration from legacy staging folders.
         }
     }
 
@@ -828,15 +854,38 @@ public static partial class DesktopStagingService
                 Directory.CreateDirectory(destDir);
             }
 
+            bool sameVolume = string.Equals(
+                Path.GetPathRoot(Path.GetFullPath(sourcePath)),
+                Path.GetPathRoot(Path.GetFullPath(destinationPath)),
+                StringComparison.OrdinalIgnoreCase);
+
             if (File.Exists(sourcePath))
             {
-                File.Move(sourcePath, destinationPath);
+                if (sameVolume)
+                {
+                    File.Move(sourcePath, destinationPath);
+                }
+                else
+                {
+                    File.Copy(sourcePath, destinationPath, overwrite: false);
+                    File.Delete(sourcePath);
+                }
+
                 return true;
             }
 
             if (Directory.Exists(sourcePath))
             {
-                Directory.Move(sourcePath, destinationPath);
+                if (sameVolume)
+                {
+                    Directory.Move(sourcePath, destinationPath);
+                }
+                else
+                {
+                    CopyDirectoryRecursive(sourcePath, destinationPath);
+                    Directory.Delete(sourcePath, recursive: true);
+                }
+
                 return true;
             }
 
@@ -846,6 +895,22 @@ public static partial class DesktopStagingService
         {
             App.Log($"[DesktopStaging] Failed to move '{sourcePath}' -> '{destinationPath}': {ex.Message}");
             return false;
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string destinationDir)
+    {
+        Directory.CreateDirectory(destinationDir);
+        foreach (string file in Directory.GetFiles(sourceDir))
+        {
+            string targetFile = Path.Combine(destinationDir, Path.GetFileName(file));
+            File.Copy(file, targetFile, overwrite: false);
+        }
+
+        foreach (string subDir in Directory.GetDirectories(sourceDir))
+        {
+            string targetSubDir = Path.Combine(destinationDir, Path.GetFileName(subDir));
+            CopyDirectoryRecursive(subDir, targetSubDir);
         }
     }
 
