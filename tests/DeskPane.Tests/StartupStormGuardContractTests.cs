@@ -11,7 +11,6 @@ public sealed class StartupStormGuardContractTests
     private const string AppSource = "src/DeskPane/App.xaml.cs";
     private const string AppStartupSource = "src/DeskPane/App.Startup.cs";
     private const string WatcherSource = "src/DeskPane/Services/DesktopAutoOrganizationWatcher.cs";
-    private const string SnapshotSource = "src/DeskPane/App.DiagnosticsBundle.cs";
 
     [Fact]
     public void CleanExitIsRecordedOnEveryIntentionalExitPath()
@@ -66,14 +65,6 @@ public sealed class StartupStormGuardContractTests
             "Settings toggles must not bypass the deferred start",
             watcher,
             StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DiagnosticSnapshotCarriesTheStartupLedgerSummary()
-    {
-        string snapshot = File.ReadAllText(TestPaths.FromRepository(SnapshotSource));
-
-        Assert.Contains("StartupLedger: startupLedger", snapshot, StringComparison.Ordinal);
     }
 
     private static int Count(string source, string value) =>

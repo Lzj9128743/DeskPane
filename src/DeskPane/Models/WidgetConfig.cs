@@ -14,7 +14,7 @@ public class WidgetConfig
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
     /// <summary>User-facing display name.</summary>
-    public string Name { get; set; } = "Deskbox";
+    public string Name { get; set; } = "DeskPane";
 
     /// <summary>Whether the title is the default (not user-customized). Default titles follow language changes.</summary>
     public bool IsDefaultTitle { get; set; } = true;

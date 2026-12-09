@@ -50,8 +50,6 @@ jobs:
             -p:RuntimeIdentifier=win-x64 `
             -p:SelfContained=true `
             -p:WindowsAppSDKSelfContained=true `
-            -p:DeskPaneShellThumbnailProxy=false `
-            -p:DeskPaneRustNative=false `
             -p:Version=${{ steps.meta.outputs.version }} `
             -p:FileVersion=${{ steps.meta.outputs.version }}.0 `
             -p:AssemblyVersion=${{ steps.meta.outputs.version }}.0 `

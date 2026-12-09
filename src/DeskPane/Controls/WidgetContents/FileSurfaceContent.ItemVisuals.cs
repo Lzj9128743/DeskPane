@@ -1463,7 +1463,7 @@ public sealed partial class FileSurfaceContent
         App.LogVerbose(
             "[DragProtocol] launch-target dragover " +
             $"widget={WidgetId} target='{launchTile.Path}' internalLaunch={internalLaunch} " +
-            $"deskBoxDrag={payload.IsDeskPaneFileDrag} " +
+            $"deskPaneDrag={payload.IsDeskPaneFileDrag} " +
             $"internalReorder={payload.IsInternalReorder} paths={payload.Paths.Length}");
 
         e.Handled = true;

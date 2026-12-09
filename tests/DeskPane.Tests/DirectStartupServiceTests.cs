@@ -323,10 +323,8 @@ public sealed class DirectStartupServiceTests
     }
 
     [Fact]
-    public void Factory_KeepsStoreOnItsManagedStartupTask()
+    public void Factory_CreatesDirectStartupService()
     {
-        Assert.IsType<StoreStartupService>(StartupServiceFactory.Create(
-            new AppDistributionService(AppDistributionChannel.MicrosoftStore)));
         Assert.IsType<DirectStartupService>(StartupServiceFactory.Create(
             new AppDistributionService(AppDistributionChannel.Direct)));
     }

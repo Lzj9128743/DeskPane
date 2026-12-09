@@ -159,7 +159,6 @@ public sealed partial class WidgetManager
     /// commits, context-menu moves, move-all / undo).
     /// </summary>
     internal Action? NotifyScreenHomeChangedAction { get; set; }
-    private readonly FileWidgetHostDiagnostics _fileWidgetHostDiagnostics;
     private readonly WidgetTopologyLayoutService _topologyLayoutService = new();
     private readonly Dictionary<string, FileWidgetSession> _fileWidgets = new();
     private readonly FileSessionRegistration<FileWidgetSession, ContentWidgetWindow> _fileSessionRegistration;
@@ -529,7 +528,6 @@ public sealed partial class WidgetManager
         _widgetRegistry = WidgetRegistry.Default;
         _sessionManager = new WidgetSessionManager(App.LogVerbose, App.Log);
         _sessionManager.InteractionActiveChanged += OnSessionInteractionActiveChanged;
-        _fileWidgetHostDiagnostics = new FileWidgetHostDiagnostics();
         _trayToggleRequestQueue = new(ExecuteQueuedTrayToggleAsync);
         InitializeCapsuleArrangementState();
         _lastWidgetLayerMode = SettingsService.NormalizeWidgetLayerModeSetting(_settingsService.Settings.WidgetLayerMode);
@@ -541,10 +539,6 @@ public sealed partial class WidgetManager
         _settingsService.SettingsChanged += OnSettingsChanged;
         _settingsService.AppearancePreviewChanged += ApplyAppearancePreview;
         _themeService.AppearanceChanged += ApplyAppearancePreview;
-        App.Log(
-            $"[WidgetManager] Standalone file host strategy=UnifiedContentOnly " +
-            $"legacyFallbackAvailable=false fallbackRequests={_fileWidgetHostDiagnostics.FallbackRequestCount} " +
-            $"fallbackReason={_fileWidgetHostDiagnostics.LastFallbackReason ?? "none"}");
     }
 
     private Dictionary<WidgetKind, WidgetWindowProvider> CreateWindowProviders()
@@ -2677,7 +2671,6 @@ public sealed partial class WidgetManager
             !ReferenceEquals(previous.Host, window);
         var session = new FileWidgetSession(window, fileAdapter);
         if (!_fileSessionRegistration.RegisterOrReplace(config.Id, session)) return;
-        if (newHost) _fileWidgetHostDiagnostics.RecordUnifiedCreation();
         App.LogVerbose(
             $"[WidgetManager] {(newHost ? "Registered" : "Rebound")} unified standalone file session " +
             $"widget={config.Id} hwnd=0x{window.WindowHandle.ToInt64():X}");

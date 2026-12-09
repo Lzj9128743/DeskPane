@@ -1,3 +1,4 @@
+using DeskPane.Controls.WidgetContents;
 using DeskPane.Helpers;
 using DeskPane.Models;
 using DeskPane.Platform;
@@ -24,6 +25,23 @@ public sealed partial class WidgetManager
 {
     internal Task WaitForTrayAnimationsIdleAsync() =>
         _trayBatchAnimationDriver.WaitForIdleAsync();
+
+    internal IReadOnlyList<FolderWatcherHealthSnapshot> GetFolderWatcherHealthSnapshots()
+    {
+        return _fileWidgets.Values
+            .Select(entry => entry.ViewModel)
+            .Concat(_contentWidgets.Values
+                .Select(window => window.CurrentContent)
+                .OfType<FileWidgetContentAdapter>()
+                .Select(content => content.ViewModel))
+            .Distinct()
+            .SelectMany(viewModel => new[]
+            {
+                viewModel.FolderWatcherHealth,
+                viewModel.PublicFolderWatcherHealth
+            })
+            .ToArray();
+    }
 
     internal int ActiveFolderWatcherCount =>
         GetFolderWatcherHealthSnapshots().Count(snapshot =>

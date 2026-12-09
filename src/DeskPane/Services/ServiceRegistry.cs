@@ -16,14 +16,6 @@ public static class ServiceRegistry
     {
         // ── Core infrastructure ──────────────────────────────────────────
         services.AddSingleton<SettingsService>();
-        services.AddSingleton<DeskPaneDataBackupService>();
-        services.AddSingleton<ICredentialStore>(_ => new PasswordVaultCredentialStore());
-        services.AddSingleton<CloudBackupService>(sp =>
-            new CloudBackupService(
-                sp.GetRequiredService<DeskPaneDataBackupService>(),
-                sp.GetRequiredService<SettingsService>(),
-                sp.GetRequiredService<ICredentialStore>()));
-        services.AddSingleton<DeskPaneDiagnosticsBundleService>();
         services.AddSingleton<FileService>();
         services.AddSingleton<ResizeGuideOverlayService>();
         services.AddSingleton<ManagedStorageDesktopShortcutService>();

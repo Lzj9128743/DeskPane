@@ -556,15 +556,11 @@ public sealed class SettingsService
         settings.ManagedDragOutAction = ManagedDragOutActionFollowWindows;
         settings.DragOutModifierTipEnabled = true;
         settings.DragOutResultHintEnabled = true;
-        settings.AutomaticBackupEnabled = DataBackupSettingsPolicy.DefaultEnabled;
-        settings.AutomaticBackupIntervalMinutes = DataBackupSettingsPolicy.DefaultIntervalMinutes;
-        settings.AutomaticBackupRetentionCount = DataBackupSettingsPolicy.DefaultRetentionCount;
-        // Cloud cadence prefs reset like the local ones; the channel itself
-        // (provider/url/path/user/toggles) stays preserved — see the policy.
-        settings.CloudBackup.CloudBackupRetentionCount =
-            CloudBackupSettingsPolicy.DefaultRetentionCount;
-        settings.CloudBackup.CloudBackupIntervalMinutes =
-            CloudBackupSettingsPolicy.DefaultIntervalMinutes;
+        settings.AutomaticBackupEnabled = false;
+        settings.AutomaticBackupIntervalMinutes = 60;
+        settings.AutomaticBackupRetentionCount = 7;
+        settings.CloudBackup.CloudBackupRetentionCount = 10;
+        settings.CloudBackup.CloudBackupIntervalMinutes = 60;
         settings.GlobalHotkeyEnabled = DefaultGlobalHotkeyEnabled;
         settings.GlobalHotkeyActivationKind = DefaultGlobalHotkeyActivationKind;
         settings.GlobalHotkeyModifiers = DefaultGlobalHotkeyModifiers;
@@ -750,7 +746,6 @@ settings.FocusClickedWidgetOnRaise = false;
                 // the master switch on every boot (feedback #553 family).
                 changed |= NormalizeHotkeySettings(_settings);
                 changed |= NormalizeDeletionSettings(_settings);
-                changed |= DataBackupSettingsPolicy.Normalize(_settings);
 
                 // Suspend organizer normalization for the rest of the load:
                 // until the layout merge lands, the widget list is empty or
@@ -3449,7 +3444,7 @@ settings.FocusClickedWidgetOnRaise = false;
 
         bool hasGenericName =
             string.Equals(widget.Name, "New Widget", StringComparison.Ordinal) ||
-            string.Equals(widget.Name, "Deskbox", StringComparison.Ordinal) ||
+            string.Equals(widget.Name, "DeskPane", StringComparison.Ordinal) ||
             string.Equals(widget.Name, "\u65B0\u5EFA\u7EC4\u4EF6", StringComparison.Ordinal) ||
             string.Equals(widget.Name, "\u65B0\u5EFA\u5C0F\u7EC4\u4EF6", StringComparison.Ordinal);
 

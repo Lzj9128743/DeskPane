@@ -1,4 +1,3 @@
-using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -297,12 +296,6 @@ public static class Localized
     {
         switch (target)
         {
-            case SettingsCard settingsCard:
-                settingsCard.Header = InfoTip.TryCreateHeaderContent(settingsCard, value) ?? value;
-                break;
-            case SettingsExpander settingsExpander:
-                settingsExpander.Header = InfoTip.TryCreateHeaderContent(settingsExpander, value) ?? value;
-                break;
             case TextBox textBox:
                 textBox.Header = value;
                 break;
@@ -320,12 +313,6 @@ public static class Localized
     {
         switch (target)
         {
-            case SettingsCard settingsCard:
-                settingsCard.Description = value;
-                break;
-            case SettingsExpander settingsExpander:
-                settingsExpander.Description = value;
-                break;
             case InfoBar infoBar:
                 infoBar.Message = value;
                 break;

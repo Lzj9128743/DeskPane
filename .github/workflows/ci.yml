@@ -26,11 +26,11 @@ jobs:
           dotnet restore .\tests\DeskPane.Tests\DeskPane.Tests.csproj -p:Platform=x64 -p:RuntimeIdentifier=win-x64
 
       - name: Build
-        run: dotnet build .\src\DeskPane\DeskPane.csproj --configuration Release --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:DeskPaneShellThumbnailProxy=false -p:DeskPaneRustNative=false -v:minimal
+        run: dotnet build .\src\DeskPane\DeskPane.csproj --configuration Release --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -v:minimal
 
       - name: Test
         timeout-minutes: 10
-        run: dotnet test .\tests\DeskPane.Tests\DeskPane.Tests.csproj --configuration Release --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsAppSdkBootstrapInitialize=false -p:DeskPaneShellThumbnailProxy=false -p:DeskPaneRustNative=false --blame-hang --blame-hang-timeout 2m --logger "trx;LogFileName=test-results.trx" -v:minimal
+        run: dotnet test .\tests\DeskPane.Tests\DeskPane.Tests.csproj --configuration Release --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsAppSdkBootstrapInitialize=false --blame-hang --blame-hang-timeout 2m --logger "trx;LogFileName=test-results.trx" -v:minimal
 
       - name: Upload test results
         if: always()
