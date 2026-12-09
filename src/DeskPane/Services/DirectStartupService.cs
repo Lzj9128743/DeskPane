@@ -7,6 +7,8 @@ namespace DeskPane.Services;
 public sealed partial class DirectStartupService : IStartupService
 {
     private const string AppName = "DeskPane";
+    private const string StartupApprovedRunRegistryKeyPath =
+        @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private readonly object _registrationLock = new();
     private readonly IDirectStartupTaskBackend _taskBackend;
     private readonly IDirectStartupRunEntryStore _runEntryStore;
@@ -16,6 +18,7 @@ public sealed partial class DirectStartupService : IStartupService
     private readonly Action<string> _shortcutDelete;
     private readonly Action<string> _log;
     private readonly Func<bool> _runEntryApprovedProvider;
+    private readonly Action _runEntryApprovalResetter;
 
     public DirectStartupService(SettingsService? settingsService = null)
         : this(
@@ -48,7 +51,8 @@ public sealed partial class DirectStartupService : IStartupService
         Action<string>? logger = null,
         Func<bool>? runEntryApprovedProvider = null,
         Func<StartupMode?>? modeProvider = null,
-        Action<StartupMode>? modeWriter = null)
+        Action<StartupMode>? modeWriter = null,
+        Action? runEntryApprovalResetter = null)
     {
         _taskBackend = taskBackend;
         _runEntryStore = runEntryStore;
@@ -59,6 +63,8 @@ public sealed partial class DirectStartupService : IStartupService
         _log = logger ?? (message =>
             global::DeskPane.App.Log($"[DirectStartupService] {message}"));
         _runEntryApprovedProvider = runEntryApprovedProvider ?? IsRunEntryApproved;
+        _runEntryApprovalResetter = runEntryApprovalResetter ??
+            (runEntryApprovedProvider is null ? ResetRunEntryApproval : () => { });
         _modeProvider = modeProvider;
         _modeWriter = modeWriter;
     }
@@ -141,11 +147,11 @@ public sealed partial class DirectStartupService : IStartupService
     {
         lock (_registrationLock)
         {
-            return EnableCore();
+            return EnableCore(resetUserOptOut: true);
         }
     }
 
-    private StartupOperationResult EnableCore()
+    private StartupOperationResult EnableCore(bool resetUserOptOut)
     {
         try
         {
@@ -157,14 +163,22 @@ public sealed partial class DirectStartupService : IStartupService
             if (IsCommandOwnedBy(_runEntryStore.Read(), executablePath) &&
                 !_runEntryApprovedProvider())
             {
-                string cleanupError = RemoveOwnedAlternativeRegistrations(executablePath);
-                return new(StartupRegistrationState.DisabledByUser, cleanupError);
+                if (resetUserOptOut)
+                {
+                    TryResetRunEntryApproval();
+                }
+
+                if (!_runEntryApprovedProvider())
+                {
+                    string cleanupError = RemoveOwnedAlternativeRegistrations(executablePath);
+                    return new(StartupRegistrationState.DisabledByUser, cleanupError);
+                }
             }
 
             StartupMode mode = GetActiveMode(executablePath) ?? ResolveMode(executablePath);
             StartupOperationResult result = mode == StartupMode.ScheduledTask
-                ? EnableTaskAndRemoveLegacyEntries(executablePath)
-                : EnableStandardAndRemoveAlternatives(executablePath);
+                ? EnableTaskAndRemoveLegacyEntries(executablePath, resetUserOptOut)
+                : EnableStandardAndRemoveAlternatives(executablePath, resetUserOptOut);
             if (result.IsEnabled)
                 SaveMode(result.EffectiveMode ?? mode);
             return result;
@@ -176,7 +190,9 @@ public sealed partial class DirectStartupService : IStartupService
         }
     }
 
-    private StartupOperationResult EnableTaskAndRemoveLegacyEntries(string executablePath)
+    private StartupOperationResult EnableTaskAndRemoveLegacyEntries(
+        string executablePath,
+        bool resetUserOptOut = false)
     {
         string? existingRun = _runEntryStore.Read();
         if (!string.IsNullOrWhiteSpace(existingRun) &&
@@ -194,7 +210,7 @@ public sealed partial class DirectStartupService : IStartupService
         if (!TryEnableScheduledTask(executablePath))
         {
             string taskError = _taskBackend.LastError;
-            StartupOperationResult fallback = EnableStandardAndRemoveAlternatives(executablePath);
+            StartupOperationResult fallback = EnableStandardAndRemoveAlternatives(executablePath, resetUserOptOut);
             return fallback with
             {
                 ErrorMessage = CombineErrors(taskError, fallback.ErrorMessage),
@@ -275,6 +291,11 @@ public sealed partial class DirectStartupService : IStartupService
             try
             {
                 DeleteLegacyRunEntryIfOwnedBy(executablePath);
+                if (string.IsNullOrWhiteSpace(_runEntryStore.Read()) &&
+                    !_runEntryApprovedProvider())
+                {
+                    TryResetRunEntryApproval();
+                }
             }
             catch (Exception ex)
             {
@@ -356,7 +377,7 @@ public sealed partial class DirectStartupService : IStartupService
                 !ownsRun && !ownsShortcut)
                 return;
 
-            StartupOperationResult result = EnableCore();
+            StartupOperationResult result = EnableCore(resetUserOptOut: false);
             Log(result.State == StartupRegistrationState.Enabled
                 ? $"Startup registration reconciled using {result.EffectiveMode}"
                 : $"Startup migration deferred; previous registration preserved: {result.ErrorMessage}");
@@ -408,7 +429,7 @@ public sealed partial class DirectStartupService : IStartupService
         try
         {
             using RegistryKey? key = RegistryStartupRunEntryStore.OpenCurrentUserKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+                StartupApprovedRunRegistryKeyPath,
                 writable: false);
             if (key?.GetValue(AppName) is byte[] state && state.Length > 0)
             {
@@ -421,6 +442,27 @@ public sealed partial class DirectStartupService : IStartupService
         {
             return true;
         }
+    }
+
+    private void TryResetRunEntryApproval()
+    {
+        try
+        {
+            _runEntryApprovalResetter();
+            Log("Cleared Windows StartupApproved opt-out for Run entry");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to clear Windows StartupApproved opt-out: {ex.Message}");
+        }
+    }
+
+    private static void ResetRunEntryApproval()
+    {
+        using RegistryKey? key = RegistryStartupRunEntryStore.OpenCurrentUserKey(
+            StartupApprovedRunRegistryKeyPath,
+            writable: true);
+        key?.DeleteValue(AppName, throwOnMissingValue: false);
     }
 
     private static bool CommandTargetExists(string commandLine)

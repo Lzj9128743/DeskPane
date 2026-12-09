@@ -472,6 +472,130 @@ public sealed class DirectStartupServiceTests
         Assert.Equal(StartupMode.ScheduledTask, service.Mode);
     }
 
+    [Fact]
+    public void Enable_ClearsStaleStartupApprovedEntry_WhenRunEntryIsMissing()
+    {
+        var backend = new FakeTaskBackend();
+        var run = new FakeRunEntryStore();
+        bool approved = false;
+        int resetCount = 0;
+        var service = new DirectStartupService(
+            backend,
+            run,
+            () => ExecutablePath,
+            logger: _ => { },
+            runEntryApprovedProvider: () => approved,
+            modeProvider: () => StartupMode.Standard,
+            modeWriter: _ => { },
+            runEntryApprovalResetter: () =>
+            {
+                resetCount++;
+                approved = true;
+            });
+
+        Assert.Equal(StartupRegistrationState.NotRegistered, service.GetState());
+        var result = service.Enable();
+        Assert.True(result.IsEnabled);
+        Assert.Equal(StartupMode.Standard, result.EffectiveMode);
+        Assert.Equal(1, resetCount);
+        Assert.Equal(1, run.WriteCount);
+        Assert.Equal(StartupRegistrationState.Enabled, service.GetState());
+    }
+
+    [Fact]
+    public void Enable_ClearsWindowsOptOut_WhenOwnedRunEntryExists()
+    {
+        var backend = new FakeTaskBackend();
+        var run = new FakeRunEntryStore { Value = $"\"{ExecutablePath}\" --startup --startup-source=run" };
+        bool approved = false;
+        int resetCount = 0;
+        var service = new DirectStartupService(
+            backend,
+            run,
+            () => ExecutablePath,
+            logger: _ => { },
+            runEntryApprovedProvider: () => approved,
+            modeProvider: () => StartupMode.Standard,
+            modeWriter: _ => { },
+            runEntryApprovalResetter: () =>
+            {
+                resetCount++;
+                approved = true;
+            });
+
+        Assert.Equal(StartupRegistrationState.DisabledByUser, service.GetState());
+        var result = service.Enable();
+        Assert.True(result.IsEnabled);
+        Assert.Equal(1, resetCount);
+        Assert.Equal(StartupRegistrationState.Enabled, service.GetState());
+    }
+
+    [Fact]
+    public void MigrationAndSetMode_DoNotClearWindowsOptOut()
+    {
+        var backend = new FakeTaskBackend();
+        var run = new FakeRunEntryStore { Value = $"\"{ExecutablePath}\" --startup --startup-source=run" };
+        bool approved = false;
+        int resetCount = 0;
+        var service = new DirectStartupService(
+            backend,
+            run,
+            () => ExecutablePath,
+            logger: _ => { },
+            runEntryApprovedProvider: () => approved,
+            modeProvider: () => StartupMode.Standard,
+            modeWriter: _ => { },
+            runEntryApprovalResetter: () =>
+            {
+                resetCount++;
+                approved = true;
+            });
+
+        service.TryMigrateLegacyRegistration();
+        Assert.Equal(0, resetCount);
+        Assert.False(approved);
+        Assert.Equal(StartupRegistrationState.DisabledByUser, service.GetState());
+
+        Assert.Equal(StartupRegistrationState.DisabledByUser, service.SetMode(StartupMode.ScheduledTask).State);
+        Assert.Equal(0, resetCount);
+        Assert.False(approved);
+    }
+
+    [Fact]
+    public void Enable_DoesNotClearStartupApproved_WhenAnotherInstallationOwnsRun()
+    {
+        string foreignExe = Path.Combine(Path.GetTempPath(), $"DeskPane-foreign-{Guid.NewGuid():N}.exe");
+        File.WriteAllText(foreignExe, string.Empty);
+        try
+        {
+            var backend = new FakeTaskBackend();
+            var run = new FakeRunEntryStore { Value = $"\"{foreignExe}\" --startup" };
+            bool approved = false;
+            int resetCount = 0;
+            var service = new DirectStartupService(
+                backend,
+                run,
+                () => ExecutablePath,
+                logger: _ => { },
+                runEntryApprovedProvider: () => approved,
+                modeProvider: () => StartupMode.Standard,
+                modeWriter: _ => { },
+                runEntryApprovalResetter: () =>
+                {
+                    resetCount++;
+                    approved = true;
+                });
+
+            Assert.Equal(StartupRegistrationState.PathMismatch, service.Enable().State);
+            Assert.Equal(0, resetCount);
+            Assert.False(approved);
+        }
+        finally
+        {
+            File.Delete(foreignExe);
+        }
+    }
+
     private static DirectStartupService CreateService(
         IDirectStartupTaskBackend taskBackend,
         IDirectStartupRunEntryStore runStore,

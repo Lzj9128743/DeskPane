@@ -204,6 +204,15 @@ public static partial class DesktopStagingService
         try
         {
             string root = GetStagingRootPath();
+            string legacyAppDataRoot = Path.Combine(DeskPaneDataPathService.Current.RootPath, StagingRootFolderName);
+            if (!string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(legacyAppDataRoot)),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                ExplorerQuickAccessHelper.TryUnpinFolderFromQuickAccess(legacyAppDataRoot, out _);
+            }
+
             ApplyAppIconToStagingRoot(root);
             var result = await ExplorerQuickAccessHelper.TryPinFolderToQuickAccessAsync(root);
             App.LogVerbose($"[DesktopStaging] QuickAccess pin '{root}' succeeded={result.Succeeded} error={result.Error}");

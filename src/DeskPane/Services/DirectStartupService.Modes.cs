@@ -91,7 +91,9 @@ public sealed partial class DirectStartupService
         }
     }
 
-    private StartupOperationResult EnableStandardAndRemoveAlternatives(string executablePath)
+    private StartupOperationResult EnableStandardAndRemoveAlternatives(
+        string executablePath,
+        bool resetUserOptOut = false)
     {
         string? previousRun = _runEntryStore.Read();
         DirectStartupTaskRegistration? previousTask = _taskBackend.Read();
@@ -103,7 +105,17 @@ public sealed partial class DirectStartupService
                 File.Exists(previousTask.ExecutablePath)))
             return new(StartupRegistrationState.PathMismatch, "Another installation owns the startup registration.");
         if (!_runEntryApprovedProvider())
-            return new(StartupRegistrationState.DisabledByUser);
+        {
+            if (resetUserOptOut)
+            {
+                TryResetRunEntryApproval();
+            }
+
+            if (!_runEntryApprovedProvider())
+            {
+                return new(StartupRegistrationState.DisabledByUser);
+            }
+        }
 
         string command = $"\"{executablePath}\" --startup --startup-source=run";
         // Windows Run entries have a documented 260-character command limit.

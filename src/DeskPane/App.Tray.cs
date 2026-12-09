@@ -127,18 +127,21 @@ public partial class App
             () => RunTrayMenuActionAsync(contextMenu, () =>
             {
                 bool enable = !StartupService.Current.IsEnabled();
-                if (enable)
-                {
-                    StartupService.Current.Enable();
-                }
-                else
-                {
-                    StartupService.Current.Disable();
-                }
+                StartupOperationResult result = enable
+                    ? StartupService.Current.Enable()
+                    : StartupService.Current.Disable();
 
-                SettingsService.Settings.AutoStart = StartupService.Current.IsEnabled();
+                bool isEnabledNow = StartupService.Current.IsEnabled();
+                SettingsService.Settings.AutoStart = isEnabledNow;
                 SettingsService.SaveDebounced();
                 RefreshTrayMenuText();
+
+                if (enable != isEnabledNow)
+                {
+                    Log($"[Tray] Auto-start toggle failed (requestedEnable={enable}, state={result.State}, error='{result.ErrorMessage}')");
+                    NotifyAutoStartFailure(enable, result);
+                }
+
                 return Task.CompletedTask;
             }));
 
@@ -1210,6 +1213,42 @@ public partial class App
         if (_trayExitItem is not null)
         {
             _trayExitItem.Text = LocalizationService.T("Tray.Exit");
+        }
+    }
+
+    private void NotifyAutoStartFailure(bool requestedEnable, StartupOperationResult result)
+    {
+        bool isChinese = LocalizationService.IsChinese;
+        string title = isChinese ? "开机自启设置失败" : "Auto-start update failed";
+        string message = result.State switch
+        {
+            StartupRegistrationState.PathMismatch => isChinese
+                ? "检测到其他位置的 DeskPane 已注册开机自启，请先关闭旧版本开机自启。"
+                : "Another DeskPane installation currently owns the auto-start entry.",
+            StartupRegistrationState.DisabledByUser => isChinese
+                ? "Windows 已禁用 DeskPane 开机自启，请在“任务管理器 → 启动应用”中重新启用。"
+                : "Windows has disabled DeskPane auto-start. Re-enable it in Task Manager → Startup apps.",
+            _ => isChinese
+                ? $"无法{(requestedEnable ? "开启" : "关闭")}开机自启：{(string.IsNullOrWhiteSpace(result.ErrorMessage) ? result.State.ToString() : result.ErrorMessage)}"
+                : $"Could not {(requestedEnable ? "enable" : "disable")} auto-start: {(string.IsNullOrWhiteSpace(result.ErrorMessage) ? result.State.ToString() : result.ErrorMessage)}"
+        };
+
+        try
+        {
+            _trayIcon?.ShowNotification(
+                title,
+                message,
+                NotificationIcon.Warning,
+                customIconHandle: null,
+                largeIcon: false,
+                sound: false,
+                respectQuietTime: true,
+                realtime: false,
+                timeout: TimeSpan.FromSeconds(8));
+        }
+        catch (Exception ex)
+        {
+            Log($"[Tray] Auto-start failure notification failed: {ex.Message}");
         }
     }
 
